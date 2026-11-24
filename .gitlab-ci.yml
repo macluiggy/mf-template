@@ -31,6 +31,7 @@ workflow:
   auto_cancel:
     on_new_commit: interruptible
   rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - if: '$CI_COMMIT_BRANCH =~ /^(main|development|quality|pre-production)$/'
     - when: never
 
@@ -105,6 +106,9 @@ resolve_versions:
   artifacts:
     reports:
       dotenv: versions.env
+  rules:
+    - if: '$CI_COMMIT_BRANCH =~ /^(main|development|quality|pre-production)$/'
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
 
 .bun_job:
   image: oven/bun:${BUN_VERSION}-slim
@@ -121,6 +125,8 @@ resolve_versions:
     # bun.lock is regenerated on every install (no --frozen-lockfile: it is not
     # versioned), so a republished @neocore tarball is always fetched.
     - bun install --ignore-scripts
+  rules:
+    - if: '$CI_COMMIT_BRANCH =~ /^(main|development|quality|pre-production)$/'
 
 install_deps:
   extends: .bun_job
@@ -155,11 +161,14 @@ install_deps:
     - bun install --ignore-scripts
   needs:
     - job: resolve_versions
+  rules:
+    - if: '$CI_COMMIT_BRANCH =~ /^(main|development|quality|pre-production)$/'
 
 # lint / format:check are ADVISORY: a failure shows as a warning (orange) and
 # never blocks build_app. Forks predate Oxc and carry hundreds of legacy lint and
 # format findings; fixing them is incremental work, not a release gate. New code
-# is still formatted by the pre-commit hook (lint-staged runs oxfmt).
+# is still formatted by the pre-commit hook (lint-staged runs oxfmt), and the
+# blocking check for new code is lint:changed below.
 lint:
   extends: .test_base
   allow_failure: true
@@ -172,8 +181,46 @@ format:check:
   script:
     - npm run format:check
 
+# Lint ratchet: BLOCKING, but only on the files this merge request touches. A
+# whole-repo run would fail on the legacy findings forks already carry, so the
+# full check stays advisory (lint / format:check above); this job is what keeps
+# new code clean. Touching a legacy file means cleaning that whole file.
+# The merge button is only blocked when the project enables "Pipelines must
+# succeed" (Settings > Merge requests).
+lint:changed:
+  extends: .test_base
+  # Non-slim on purpose: it ships git, which the diff below needs.
+  image: node:${NODE_MAJOR}
+  variables:
+    # Full history so the merge base of the MR exists locally.
+    GIT_DEPTH: '0'
+  needs:
+    - job: resolve_versions
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+  script:
+    - git diff --name-only --diff-filter=ACMR "$CI_MERGE_REQUEST_DIFF_BASE_SHA" HEAD > changed-files.txt
+    - cat changed-files.txt
+    - |
+      if [ ! -s changed-files.txt ]; then
+        echo "No files changed in this merge request — nothing to lint."
+        exit 0
+      fi
+    # Lint only the JS/TS-like files the MR touches.
+    - |
+      { grep -E '\.(js|mjs|cjs|jsx|ts|mts|cts|tsx)$' changed-files.txt || true; } \
+        | tr '\n' '\0' \
+        | xargs -0 -r npx oxlint --deny-warnings
+    # Format check every changed file the formatter understands.
+    - tr '\n' '\0' < changed-files.txt | xargs -0 -r npx oxfmt --check --no-error-on-unmatched-pattern
+
+# Tests also run in merge request pipelines (blocking): with "Pipelines must
+# succeed" enabled, an MR with failing tests cannot be merged.
 test:unit:
   extends: .test_base
+  # Non-slim on purpose: scripts/template-sync.test.js runs git, which the
+  # node:*-slim image does not ship.
+  image: node:${NODE_MAJOR}
   variables:
     # Unit tests only need the base environment file, not the remote config.
     SKIP_ENV_FETCH: '1'
@@ -186,6 +233,9 @@ test:unit:
     # Angular unit tests (vitest) + node:test for scripts/ (incl. the
     # .node-version/.bun-version guard).
     - npm run test
+  rules:
+    - if: '$CI_COMMIT_BRANCH =~ /^(main|development|quality|pre-production)$/'
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
 
 semgrep-sast:
   stage: security
@@ -197,6 +247,8 @@ semgrep-sast:
       - gl-sast-report.json
     reports:
       sast: gl-sast-report.json
+  rules:
+    - if: '$CI_COMMIT_BRANCH =~ /^(main|development|quality|pre-production)$/'
 
 secret_detection:
   stage: security
@@ -211,6 +263,8 @@ secret_detection:
       - gl-secret-detection-report.json
     reports:
       secret_detection: gl-secret-detection-report.json
+  rules:
+    - if: '$CI_COMMIT_BRANCH =~ /^(main|development|quality|pre-production)$/'
 
 # Security gate: fails when the scanner report has findings with a blocking
 # severity (FAIL_SEVERITIES) that are not accepted in the optional allow-list
@@ -243,6 +297,8 @@ secret_detection:
         exit 1
       fi
       echo "${GATE_TITLE}: no blocking findings."
+  rules:
+    - if: '$CI_COMMIT_BRANCH =~ /^(main|development|quality|pre-production)$/'
 
 secret_detection_gate:
   extends: .security_gate
@@ -305,6 +361,8 @@ build_app:
       artifacts: false
     - job: secret_detection_gate
       artifacts: false
+  rules:
+    - if: '$CI_COMMIT_BRANCH =~ /^(main|development|quality|pre-production)$/'
 
 build_image:
   stage: docker
@@ -360,6 +418,8 @@ build_image:
     when:
       - runner_system_failure
       - stuck_or_timeout_failure
+  rules:
+    - if: '$CI_COMMIT_BRANCH =~ /^(main|development|quality|pre-production)$/'
 
 # Deploy over SSH with the docker compose file that lives on each server.
 # The pipeline exports COMPOSE_IMAGE_VAR=<exact commit image> so the server
