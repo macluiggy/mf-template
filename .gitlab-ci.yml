@@ -218,6 +218,9 @@ lint:changed:
 # succeed" enabled, an MR with failing tests cannot be merged.
 test:unit:
   extends: .test_base
+  # Non-slim on purpose: scripts/template-sync.test.js runs git, which the
+  # node:*-slim image does not ship.
+  image: node:${NODE_MAJOR}
   variables:
     # Unit tests only need the base environment file, not the remote config.
     SKIP_ENV_FETCH: '1'

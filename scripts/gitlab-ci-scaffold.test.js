@@ -304,4 +304,9 @@ test('test:unit blocks merge requests and still runs on branch pipelines', () =>
   assert.ok(testUnit.includes(branchRule), 'missing branch rule');
   assert.ok(testUnit.includes(mergeRequestRule), 'missing MR rule');
   assert.doesNotMatch(testUnit, /allow_failure: true/);
+  assert.match(
+    testUnit,
+    /^ {2}image: node:\$\{NODE_MAJOR\}$/m,
+    'test:unit needs the image that ships git',
+  );
 });
