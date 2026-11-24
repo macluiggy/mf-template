@@ -235,3 +235,59 @@ test('every script the pipeline runs exists in package.json', () => {
     assert.ok(name in scripts, `the pipeline runs a missing script: ${name}`);
   }
 });
+
+// A top-level block (job, hidden base or `workflow`) from its key to the next
+// top-level key.
+const block = (output, name) =>
+  output.split(`\n${name}:\n`)[1]?.split(/\n\S/)[0] ?? '';
+
+const branchRule =
+  "- if: '$CI_COMMIT_BRANCH =~ /^(main|development|quality|pre-production)$/'";
+const mergeRequestRule =
+  '- if: \'$CI_PIPELINE_SOURCE == "merge_request_event"\'';
+
+test('workflow accepts merge requests and still restricts branch pipelines', () => {
+  const file = readConfig().files.find((entry) => entry.id === 'gitlab-ci');
+  const workflow = block(render(file, 'mf-template', '.'), 'workflow');
+
+  assert.ok(workflow.includes(mergeRequestRule), 'missing MR rule');
+  assert.ok(workflow.includes(branchRule), 'missing branch rule');
+  assert.ok(workflow.includes('- when: never'), 'missing the catch-all');
+});
+
+test('lint:changed is the blocking check for merge requests', () => {
+  const file = readConfig().files.find((entry) => entry.id === 'gitlab-ci');
+  const lintChanged = block(render(file, 'mf-template', '.'), 'lint:changed');
+
+  assert.ok(lintChanged, 'lint:changed job not found');
+  assert.ok(lintChanged.includes(mergeRequestRule), 'missing MR rule');
+  assert.doesNotMatch(lintChanged, /allow_failure: true/);
+  assert.match(lintChanged, /^ {2}image: node:\$\{NODE_MAJOR\}$/m);
+  assert.doesNotMatch(
+    lintChanged,
+    /^ {2}image: node:\$\{NODE_MAJOR\}-slim$/m,
+    'the job needs the image that ships git',
+  );
+  assert.match(lintChanged, /^ {4}GIT_DEPTH: '0'$/m);
+  assert.ok(lintChanged.includes('oxlint --deny-warnings'));
+  assert.ok(lintChanged.includes('oxfmt --check'));
+});
+
+test('merge_request_event appears only in workflow, resolve_versions and lint:changed', () => {
+  const file = readConfig().files.find((entry) => entry.id === 'gitlab-ci');
+  const output = render(file, 'mf-template', '.');
+
+  const occurrences = output.match(/merge_request_event/g) ?? [];
+  assert.equal(occurrences.length, 3, 'unexpected merge_request_event count');
+
+  for (const name of ['workflow', 'resolve_versions', 'lint:changed']) {
+    const occurrencesInBlock = block(output, name).match(
+      /merge_request_event/g,
+    );
+    assert.equal(
+      occurrencesInBlock?.length ?? 0,
+      1,
+      `${name} must be the only place merge_request_event appears`,
+    );
+  }
+});
