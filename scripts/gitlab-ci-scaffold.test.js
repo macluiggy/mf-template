@@ -273,14 +273,19 @@ test('lint:changed is the blocking check for merge requests', () => {
   assert.ok(lintChanged.includes('oxfmt --check'));
 });
 
-test('merge_request_event appears only in workflow, resolve_versions and lint:changed', () => {
+test('merge_request_event appears only in workflow, resolve_versions, lint:changed and test:unit', () => {
   const file = readConfig().files.find((entry) => entry.id === 'gitlab-ci');
   const output = render(file, 'mf-template', '.');
 
   const occurrences = output.match(/merge_request_event/g) ?? [];
-  assert.equal(occurrences.length, 3, 'unexpected merge_request_event count');
+  assert.equal(occurrences.length, 4, 'unexpected merge_request_event count');
 
-  for (const name of ['workflow', 'resolve_versions', 'lint:changed']) {
+  for (const name of [
+    'workflow',
+    'resolve_versions',
+    'lint:changed',
+    'test:unit',
+  ]) {
     const occurrencesInBlock = block(output, name).match(
       /merge_request_event/g,
     );
@@ -290,4 +295,13 @@ test('merge_request_event appears only in workflow, resolve_versions and lint:ch
       `${name} must be the only place merge_request_event appears`,
     );
   }
+});
+
+test('test:unit blocks merge requests and still runs on branch pipelines', () => {
+  const file = readConfig().files.find((entry) => entry.id === 'gitlab-ci');
+  const testUnit = block(render(file, 'mf-template', '.'), 'test:unit');
+
+  assert.ok(testUnit.includes(branchRule), 'missing branch rule');
+  assert.ok(testUnit.includes(mergeRequestRule), 'missing MR rule');
+  assert.doesNotMatch(testUnit, /allow_failure: true/);
 });

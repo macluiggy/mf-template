@@ -209,6 +209,8 @@ lint:changed:
     # Format check every changed file the formatter understands.
     - tr '\n' '\0' < changed-files.txt | xargs -0 -r npx oxfmt --check --no-error-on-unmatched-pattern
 
+# Tests also run in merge request pipelines (blocking): with "Pipelines must
+# succeed" enabled, an MR with failing tests cannot be merged.
 test:unit:
   extends: .test_base
   variables:
@@ -223,6 +225,9 @@ test:unit:
     # Angular unit tests (vitest) + node:test for scripts/ (incl. the
     # .node-version/.bun-version guard).
     - npm run test
+  rules:
+    - if: '$CI_COMMIT_BRANCH =~ /^(main|development|quality|pre-production)$/'
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
 
 semgrep-sast:
   stage: security
