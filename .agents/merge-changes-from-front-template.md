@@ -8,6 +8,10 @@
 Forks (`mf-template`, new MFs) are independent repos whose history may not share a root with this
 one. Changes flow with a real `git merge`, never by copying files by hand.
 
+The agent notices template updates on its own at session start and merges them with
+`node scripts/merge-template-upstream.js` (new branch + gate; you only resolve conflicts): see
+[`template-upstream-check.md`](template-upstream-check.md). The manual steps below are the fallback.
+
 For the automated end-to-end procedure — conflict decision gates, version alignment with the host,
 Native Federation contract checks and the verification gate — load
 [`.agents/skills/merge-fork-from-front-template/SKILL.md`](skills/merge-fork-from-front-template/SKILL.md).
