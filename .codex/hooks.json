@@ -1,0 +1,14 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "command": "node scripts/check-template-upstream.js --hook",
+            "type": "command"
+          }
+        ]
+      }
+    ]
+  }
+}
