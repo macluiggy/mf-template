@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "command": "node \"$CLAUDE_PROJECT_DIR/scripts/check-template-upstream.js\" --hook",
+            "timeout": 90,
+            "type": "command"
+          }
+        ]
+      }
+    ]
+  }
+}

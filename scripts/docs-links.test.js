@@ -17,6 +17,7 @@ const DOCS = [
   '.agents/host-integration.md',
   '.agents/merge-changes-from-front-template.md',
   '.agents/projects-from-template.md',
+  '.agents/template-upstream-check.md',
   '.agents/testing.md',
   '.agents/skills/merge-fork-from-front-template/SKILL.md',
   '.agents/skills/merge-fork-from-front-template/references/native-federation-contract.md',
