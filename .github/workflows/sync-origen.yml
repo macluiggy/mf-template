@@ -1,0 +1,87 @@
+name: Traer cambios de front-template
+
+# front-template vive en gitads, que GitHub no puede leer: `cadena.sh` (app-template)
+# copia su main a la rama `origen` y lanza esto.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  statuses: write
+
+concurrency:
+  group: sync-origen
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BASE: ${{ github.ref_name }}
+      RAMA: chore/sync-origen
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - name: Traer
+        id: traer
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          punta=$(git rev-parse origin/origen)
+          echo "punta=$punta" >> "$GITHUB_OUTPUT"
+          if git merge-base --is-ancestor "$punta" HEAD; then echo "Al día"; exit 0; fi
+          echo "nuevo=true" >> "$GITHUB_OUTPUT"
+          git switch -qc "$RAMA"
+          # Merge y no squash: el próximo sync necesita que la punta sea ancestro.
+          git merge --no-edit -m "chore: sync front-template ${punta:0:7}" "$punta" || echo "choque=true" >> "$GITHUB_OUTPUT"
+      - name: Probar
+        if: steps.traer.outputs.nuevo == 'true' && steps.traer.outputs.choque != 'true'
+        run: bun install && bun run lint && bun run format:check && bun run test && bun run build
+      - name: Instalar el agente
+        if: steps.traer.outputs.choque == 'true'
+        run: |
+          curl -fsSL https://opencode.ai/install | bash -s -- --version 2.4.3 --no-modify-path
+          echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
+      - name: Resolver los choques y probar
+        id: agente
+        if: steps.traer.outputs.choque == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ''
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+        run: bash .github/scripts/resolver-conflictos.sh 'bun install && bun run lint && bun run format:check && bun run test && bun run build'
+      - name: Abrir el PR
+        if: steps.traer.outputs.nuevo == 'true'
+        env:
+          PUNTA: ${{ steps.traer.outputs.punta }}
+          CHOQUE: ${{ steps.traer.outputs.choque }}
+          AGENTE: ${{ steps.agente.outcome }}
+        run: |
+          titulo="chore: sync front-template ${PUNTA:0:7}"
+          cuerpo='Se une solo: no hubo choques y las pruebas pasan.'
+          if [ "$CHOQUE" = true ]; then
+            if [ "$AGENTE" != success ]; then
+              echo "::error::El agente no pudo resolver: $(git diff --name-only --diff-filter=U | tr '\n' ' ')"; exit 1
+            fi
+            git commit -qm "$titulo"
+            cuerpo=$(printf 'Hubo choques y los resolvió un agente. Las pruebas pasan, pero **revisar antes de unir** (con merge, no squash).\n\n%s' "$(cat "$RUNNER_TEMP/resumen-agente.md")")
+          fi
+          cuerpo+=$'\n\n'"Punta: $PUNTA"
+          git push -qf origin "$RAMA"
+          if [ -n "$(gh pr list --head "$RAMA" --state open --json number --jq '.[].number')" ]; then
+            gh pr edit "$RAMA" --title "$titulo" --body "$cuerpo"
+          else
+            gh pr create --base "$BASE" --head "$RAMA" --title "$titulo" --body "$cuerpo"
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$(git rev-parse HEAD)" -f state=success -f context=verify \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > /dev/null
+          if [ "$CHOQUE" != true ]; then gh pr merge "$RAMA" --merge --delete-branch; fi
