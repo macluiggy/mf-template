@@ -9,7 +9,8 @@
 set -uo pipefail
 PRUEBA=$1
 RESUMEN=${RESUMEN:-${RUNNER_TEMP:-/tmp}/resumen-agente.md}
-MODELOS=${MODELOS:-opencode-go/deepseek-v4.1-flash opencode-go/glm-5.4}
+MODELO=opencode-go/deepseek-v4.1-flash # el único: es el más barato
+INTENTOS=2 # el segundo ve por qué fallaron las pruebas
 CLAVE=$OPENCODE_API_KEY; unset OPENCODE_API_KEY
 cd "$(git rev-parse --show-toplevel)" || exit 1
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
@@ -28,8 +29,8 @@ for a in "${archivos[@]}"; do
 done
 
 fallo=''
-for modelo in $MODELOS; do
-  echo "== $modelo"
+for intento in $(seq "$INTENTOS"); do
+  echo "== $MODELO, intento $intento"
   caja=$TMP/caja; rm -rf "$caja" "$TMP/home"; mkdir -p "$caja" "$TMP/home"
   cp -r "$TMP/original/." "$caja/"; cp -r "$TMP/versiones" "$caja/_versiones"
   printf '%s' '{"permission":{"bash":"deny","webfetch":"deny","websearch":"deny","external_directory":"deny","task":"deny"}}' > "$caja/opencode.json"
@@ -52,7 +53,7 @@ FIN
     [ -n "$fallo" ] && printf '\nUn intento anterior no pasó las pruebas. Final de la salida:\n%s\n' "$fallo"
   } > "$TMP/pedido.txt"
   (cd "$caja" && env -i PATH="$PATH" HOME="$TMP/home" OPENCODE_API_KEY="$CLAVE" \
-    timeout 900 opencode run --standalone -m "$modelo" "$(cat "$TMP/pedido.txt")" < /dev/null) > "$TMP/agente.log" 2>&1 ||
+    timeout 900 opencode run --standalone -m "$MODELO" "$(cat "$TMP/pedido.txt")" < /dev/null) > "$TMP/agente.log" 2>&1 ||
     { echo "El agente falló"; tail -5 "$TMP/agente.log"; continue; }
 
   listo=true
@@ -66,7 +67,7 @@ FIN
     git add -- "$a"
   done
   if bash -c "$PRUEBA" > "$TMP/prueba.log" 2>&1; then
-    { echo "Resuelto por \`$modelo\`:"; printf -- '- `%s`\n' "${archivos[@]}"; echo; head -c 6000 "$caja/RESUMEN.md" 2>/dev/null; } > "$RESUMEN"
+    { echo "Resuelto por \`$MODELO\`:"; printf -- '- `%s`\n' "${archivos[@]}"; echo; head -c 6000 "$caja/RESUMEN.md" 2>/dev/null; } > "$RESUMEN"
     echo "Resuelto y probado"; exit 0
   fi
   echo "Las pruebas no pasaron"; tail -30 "$TMP/prueba.log"
