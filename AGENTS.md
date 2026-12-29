@@ -49,7 +49,17 @@ live in [`.agents/`](.agents/); open the relevant doc before touching that area.
   a new project starts from ONE snapshot commit plus `.template-sync`, and takes later template
   updates only with `node scripts/template-sync.js` (one `chore: sync` commit per update). Never
   `git merge`/`pull`/`cherry-pick` from the template remote in a project. The template itself keeps
-  its full history.
+  its full history. (NEOCORE forks do sync with `git merge`: see
+  [the fork workflow](.agents/merge-changes-from-front-template.md).)
+- ⚠️ [If the session shows `[template-upstream] código N`](.agents/template-upstream-check.md) (or,
+  without that hook, after running `node scripts/check-template-upstream.js` once), act on its code
+  before the first task: with `1` offer to merge the template (if accepted,
+  `node scripts/merge-template-upstream.js`; resolve conflicts only if it reports them); with `2`
+  tell the person they have no access to the template repository and to ask its administrators.
+- ⚠️ [Every change adds its changelog entry, without being asked](.agents/template-upstream-check.md#template-changelog),
+  under `[Unreleased]` (`Added`/`Changed`/`Fixed`/`Removed`) in the same commit: in the template
+  repo (front-template), in `template/CHANGELOG.md`; in a project, in its root `CHANGELOG.md`.
+  Never edit `template/` outside the template: it arrives with every sync.
 
 ## When running as a NEOCORE remote (optional)
 
@@ -138,6 +148,7 @@ Fork-only capabilities: [`.agents/capabilities.local.md`](.agents/capabilities.l
 - Docker, nginx, CI/CD → [`.agents/deployment.md`](.agents/deployment.md)
 - Create a project from this template, or take template updates without its commits → [`.agents/projects-from-template.md`](.agents/projects-from-template.md)
 - NEOCORE host preset (manifest row, exposes, interceptors, PubSub, versions) → [`.agents/host-integration.md`](.agents/host-integration.md)
+- Template update notice, merge script and the two changelogs → [`.agents/template-upstream-check.md`](.agents/template-upstream-check.md)
 - NEOCORE fork workflow (sync a fork with this repo) → [`.agents/merge-changes-from-front-template.md`](.agents/merge-changes-from-front-template.md) and the end-to-end [merge skill](.agents/skills/merge-fork-from-front-template/SKILL.md)
 - Example module → [`src/app/modules/template/README.md`](src/app/modules/template/README.md)
 

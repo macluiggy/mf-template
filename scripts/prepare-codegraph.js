@@ -5,10 +5,13 @@
 //
 // - "Already indexed" means `.codegraph/codegraph.db` exists. The directory is
 //   not enough: `.codegraph/.gitignore` is versioned, so it always exists.
+//   When the index already exists it is synced (`codegraph sync`) instead of
+//   skipped, so it does not go stale after `bun install`.
 // - A `.codegraph/.prepare-pending` marker holding this run's PID prevents two
 //   concurrent indexings and detects interrupted runs (dead PID).
-// - If indexing fails or is interrupted, everything in `.codegraph/` except its
-//   `.gitignore` is removed so the next install retries.
+// - If the first indexing fails or is interrupted, everything in `.codegraph/`
+//   except its `.gitignore` is removed so the next install retries. A failed
+//   sync keeps the existing index.
 // - CodeGraph telemetry is off (CODEGRAPH_TELEMETRY=0).
 // - It never fails the install: any error is reported and the script exits 0.
 const fs = require('node:fs');
@@ -27,6 +30,7 @@ const shim = path.join(
   'npm-shim.js',
 );
 const INIT_TIMEOUT_MS = 10 * 60 * 1000;
+const SYNC_TIMEOUT_MS = 5 * 60 * 1000;
 
 function isAlive(pid) {
   try {
@@ -91,7 +95,21 @@ function index() {
 
   if (fs.existsSync(dbFile) && !fs.existsSync(pendingFile)) {
     console.info(
-      '[prepare-codegraph] the index already exists (.codegraph/codegraph.db) — not reindexing.',
+      '[prepare-codegraph] index exists — syncing changes (codegraph sync)...',
+    );
+    const result = spawnSync(process.execPath, [shim, 'sync'], {
+      cwd: root,
+      env: { ...process.env, CODEGRAPH_TELEMETRY: '0' },
+      stdio: 'inherit',
+      timeout: SYNC_TIMEOUT_MS,
+    });
+    if (!result.error && result.status === 0) return;
+
+    const reason = result.error
+      ? result.error.message
+      : `exit code ${result.status}`;
+    console.warn(
+      `[prepare-codegraph] codegraph sync failed (${reason}); the index was kept. To retry now: node node_modules/@colbymchenry/codegraph/npm-shim.js sync`,
     );
     return;
   }

@@ -1,5 +1,5 @@
 // prepare-codegraph.js runs on every local `bun install`: it must index once,
-// skip when an index exists, and never fail the install.
+// sync when an index exists, and never fail the install.
 const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
@@ -62,14 +62,28 @@ test('first install indexes once with telemetry off', () => {
   }
 });
 
-test('an existing index is not rebuilt', () => {
+test('an existing index is synced instead of rebuilt', () => {
   const dir = sandbox({ shimExit: 0 });
   try {
     fs.writeFileSync(path.join(dir, '.codegraph/codegraph.db'), 'existing');
     const result = run(dir);
     assert.equal(result.status, 0);
-    assert.equal(shimCall(dir), null);
-    assert.match(result.stdout, /already exists/);
+    assert.deepEqual(shimCall(dir), { args: ['sync'], telemetry: '0' });
+    assert.match(result.stdout, /syncing/);
+    assert.ok(fs.existsSync(path.join(dir, '.codegraph/codegraph.db')));
+  } finally {
+    fs.rmSync(dir, { force: true, recursive: true });
+  }
+});
+
+test('a failed sync keeps the index and never fails the install', () => {
+  const dir = sandbox({ shimExit: 3 });
+  try {
+    fs.writeFileSync(path.join(dir, '.codegraph/codegraph.db'), 'existing');
+    const result = run(dir);
+    assert.equal(result.status, 0);
+    assert.match(result.stderr, /codegraph sync failed/);
+    assert.ok(fs.existsSync(path.join(dir, '.codegraph/codegraph.db')));
   } finally {
     fs.rmSync(dir, { force: true, recursive: true });
   }
